@@ -1,5 +1,6 @@
 """https://challenges.aquaq.co.uk/challenge/35"""
 
+from math import ceil
 import itertools
 import requests
 
@@ -21,21 +22,38 @@ INPUT_DATA = """atnuImifa awh seais sovu W yt rtiht; dahI i est wete  fr I b eu 
 TEST_DATA = """ DV  NWECEE E ODEOAIEFACRSRLTE"""
 
 
-def solve_challenge():
+def letter_rankings(word):
+    word = word.lower()
+    # alphabetical index: a -> 0, b -> 1, ..., z -> 25
+    indexed = [(i, ch, ord(ch) - ord("a")) for i, ch in enumerate(word)]
+    # sort by alphabetical index, then by original index
+    sorted_by_letter_then_index = sorted(indexed, key=lambda x: (x[2], x[0]))
 
-    
-    for i in range(2, 10):
+    ranks_by_pos = {}
+    for rank, (i, _, _) in enumerate(sorted_by_letter_then_index, start=0):
+        ranks_by_pos[i] = rank
+
+    return tuple(ranks_by_pos[i] for i in range(len(word)))
+
+
+def solve_challenge(cipher_text: str) -> str:
+
+    for code_word_length in range(2, 10):
         # Split test data into columns
-        column_length = len(TEST_DATA) // i
-        columns = [TEST_DATA[j : j + column_length] for j in range(0, len(TEST_DATA), column_length)]
+        column_length = int(ceil(len(cipher_text) / code_word_length))
+
+        columns = [
+            cipher_text[j : j + column_length].ljust(column_length, "#") for j in range(0, len(cipher_text), column_length)
+        ]
 
         # Iterate over every possible ordering of columns
-        for perm in itertools.permutations(columns):
+        for perm in itertools.permutations(range(code_word_length)):
+
             # Reconstruct the message by reading down the columns
             message = ""
             for row in range(column_length):
-                for col in perm:
-                    message += col[row]
+                for p in perm:
+                    message += columns[p][row]
 
             clean_message = message.lower()
 
@@ -46,5 +64,29 @@ def solve_challenge():
             longest_word = max(clean_message.split(), key=len)
 
             if longest_word in word_list and len(longest_word) >= 4:
-                print(message)
-                break()
+                # Find a word  of teh correct length whose alphabetical order matches perm
+                for word in word_list:
+                    if len(word) != code_word_length:
+                        continue
+                    if letter_rankings(word) == tuple(perm):
+                        print(f"Code word could be: {word}")
+                        return word
+                break
+
+
+def letter_ranks_zero_based_ord(word):
+    word = word.lower()
+    # alphabetical index: a -> 0, b -> 1, ..., z -> 25
+    indexed = [(i, ch, ord(ch) - ord("a")) for i, ch in enumerate(word)]
+    # sort by alphabetical index, then by original index
+    sorted_by_letter_then_index = sorted(indexed, key=lambda x: (x[2], x[0]))
+
+    ranks_by_pos = {}
+    for rank, (i, _, _) in enumerate(sorted_by_letter_then_index, start=0):
+        ranks_by_pos[i] = rank
+
+    return [ranks_by_pos[i] for i in range(len(word))]
+
+
+print(solve_challenge(TEST_DATA))
+print(solve_challenge(INPUT_DATA))
