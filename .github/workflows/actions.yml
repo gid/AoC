@@ -5,7 +5,7 @@ on:
 
   workflow_dispatch: # allow to manually start the workflow
 
-  push: # Run on push, be carefull with this setting as the workflow should not be triggered more than 4 times/hour
+  push: # Run on push, be careful with this setting as the workflow should not be triggered more than 4 times/hour
 
 jobs:
   update:
@@ -17,7 +17,7 @@ jobs:
         with:
           userid: ${{ secrets.AOC_USER_ID }} # your user id, see setup on how to obtain
           session: ${{ secrets.AOC_SESSION }} # secret containing session code, see setup on how to obtain
-          year: 2025 # The year for which stats should be retrieved
+          year: 2026 # The year for which stats should be retrieved
           starsRegex: '(?<=img\.shields\.io\/badge\/)[0-9]+(?=%20stars-2025-black)' # Regular expression that finds the content of the stars badge in your file.
 
       - uses: stefanzweifel/git-auto-commit-action@v4 # Step that pushes these local changes back to your github repo
