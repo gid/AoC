@@ -1,0 +1,3 @@
+# Day scripts import the shared helpers as a bare `aoc_utils` (src/aoc/aoc_utils.py).
+[environment]
+extra-paths = ["src", "src/aoc"]
