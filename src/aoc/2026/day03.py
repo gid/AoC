@@ -32,13 +32,10 @@ def solve(inputs: str):
             third_tree = (tree[0] - delta_y, tree[1] + delta_x)
             fourth_tree = (second_tree[0] - delta_y, second_tree[1] + delta_x)
             if third_tree in trees and fourth_tree in trees:
-                if delta_x == 0:
-                    squares_part1.add(
-                        frozenset([tree, second_tree, third_tree, fourth_tree])
-                    )
-                squares_part2.add(
-                    frozenset([tree, second_tree, third_tree, fourth_tree])
-                )
+                square = frozenset([tree, second_tree, third_tree, fourth_tree])
+                if delta_y == 0:
+                    squares_part1.add(square)
+                squares_part2.add(square)
 
     print(f"Part 1: {len(squares_part1)}")
     print(f"Part 2: {len(squares_part2)}")
