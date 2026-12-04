@@ -1,7 +1,5 @@
 """https://adventofcode.com/2026/day/4"""
 
-from itertools import product
-
 from aoc_utils import get_input_data
 
 actual_input = get_input_data(2026, 4)
@@ -35,7 +33,7 @@ def find_minimal_instruction_length(barcode: str) -> int:
                 for j in range(i, len(barcode), instruction_length)
                 if barcode[j] != ILLEGIBLE_COLOUR
             ]
-            if colours_at_i and len(set(colours_at_i)) > 1:
+            if len(set(colours_at_i)) > 1:
                 good_instruction = False
                 break
         if good_instruction:
