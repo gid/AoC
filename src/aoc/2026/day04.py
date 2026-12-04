@@ -25,6 +25,10 @@ ILLEGIBLE_COLOUR = "?"
 
 
 def find_minimal_instruction_length(barcode: str) -> int:
+    """Find the minimal instruction length for a given barcode by checking each possible length.
+    For a given instruction length, check each position in the instruction and see if all legible colours at the equivalent
+    positions throughout the barcode are the same. Return the first instruction length that satisfies this condition.
+    """
     for instruction_length in range(1, len(barcode) + 1):
         good_instruction = True
         for i in range(0, instruction_length):
