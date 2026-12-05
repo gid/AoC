@@ -24,23 +24,25 @@ def press_button(button: str, value: int) -> int:
         new_value = value // 10
     else:
         raise ValueError(f"Unknown button: {button}")
+
     if new_value > 9999:
-        new_value = value
+        return value
+
     return new_value
 
 
 def solve(inputs: str):
     buttons = [b[1:-1] for b in inputs.split()]
 
-    outcomes = set()
-    additional_outcomes = set([0])
+    outcomes = set([0])
+    outcomes_to_test = set([0])
     n_presses = 0
-    while additional_outcomes:
+    while outcomes_to_test:
         new_outcomes = set()
-        for value in additional_outcomes:
+        for value in outcomes_to_test:
             for button in buttons:
                 new_outcomes.add(press_button(button, value))
-        additional_outcomes = new_outcomes - outcomes
+        outcomes_to_test = new_outcomes - outcomes
         outcomes |= new_outcomes
         n_presses += 1
 
