@@ -1,9 +1,5 @@
 """https://adventofcode.com/2026/day/5"""
 
-from math import sumprod
-
-from itertools import permutations
-
 from aoc_utils import get_input_data
 
 actual_input = get_input_data(2026, 5)
@@ -13,9 +9,6 @@ example_input = """[9] [*9] [/2] [1->9] [oct] [bksp]"""
 
 
 def press_button(button: str, value: int) -> int:
-    assert button.startswith("[") and button.endswith("]")
-    button = button[1:-1]
-    new_value = value
     if button.isdigit():
         new_value = value * 10 + int(button)
     elif button.startswith("*"):
@@ -37,8 +30,7 @@ def press_button(button: str, value: int) -> int:
 
 
 def solve(inputs: str):
-    buttons = inputs.split()
-    print(buttons)
+    buttons = [b[1:-1] for b in inputs.split()]
 
     outcomes = set()
     additional_outcomes = set([0])
