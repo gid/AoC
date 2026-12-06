@@ -60,11 +60,13 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
     while True:
         next_edge_xy = (grid[prior_edge_node][0], grid[prior_edge_node][1] + 1)
         next_edge_nodes = connections[prior_edge_node] - grid.keys()
-        if not next_edge_nodes:  # Reached the end of the left edge
+        if not next_edge_nodes:  # Reached the end of the left edge/grid
             break
         assert len(next_edge_nodes) == 1
         prior_edge_node = next_edge_nodes.pop()
         grid[prior_edge_node] = next_edge_xy
+
+        # Fill in the rest of the row to the right (and check if we've hit the centre node)
         # Get the first node to the right of the left edge node; it should be the one with 2 existing connections in the grid
         next_nodes = [
             n
@@ -75,11 +77,10 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
         next_node = next_nodes[0]
         prior_node = prior_edge_node
 
-        # Fill in the rest of the row to the right (and check if we've hit the centre node)
         while True:
-            new_xy = (grid[prior_node][0] + 1, grid[prior_node][1])
-            grid[next_node] = new_xy
-            if new_xy == (grid_size // 2, grid_size // 2):
+            next_xy = (grid[prior_node][0] + 1, grid[prior_node][1])
+            grid[next_node] = next_xy
+            if next_xy == (grid_size // 2, grid_size // 2):
                 print(f"Part 1: {next_node}")
             prior_node = next_node
             # Get the next node in the row; it should be the one with 2 existing connections in the grid
@@ -106,15 +107,13 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
                     new_xy = (grid_size - 1 - new_xy[1], new_xy[0])
                 transformed_grid[node] = new_xy
 
-            # Shift the grid to align node 1
+            # Shift the grid to align node 1 and check if nodes 2 and 3 also align
             xy1, grid_xy1 = xy_123[1], transformed_grid[1]
             shift = (xy1[0] - grid_xy1[0], xy1[1] - grid_xy1[1])
             transformed_grid = {
                 node: (xy[0] + shift[0], xy[1] + shift[1])
                 for node, xy in transformed_grid.items()
             }
-
-            # Check if other 2 nodes also line up
             if transformed_grid[2] == xy_123[2] and transformed_grid[3] == xy_123[3]:
                 xy = transformed_grid[light_to_check]
                 print(f"Part 2: {xy[0]},{xy[1]}\n")
