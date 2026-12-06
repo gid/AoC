@@ -48,7 +48,6 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
         added_nodes.append(next_node)
         grid[next_node] = (grid[last_node][0] + 1, grid[last_node][1])
         last_node = next_node
-
         # Get the next node; it should have 1 existing connection in the grid and less than 4 total connections
         next_nodes = [
             n
@@ -68,7 +67,6 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
         assert len(next_edge_nodes) == 1
         last_edge_node = next_edge_nodes.pop()
         grid[last_edge_node] = next_edge_xy
-
         # Get the first node to the right of the left edge node; it should be the one with 2 existing connections in the grid
         next_nodes = [
             n
@@ -78,15 +76,15 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
         assert len(next_nodes) == 1
         next_node = next_nodes[0]
         last_node = last_edge_node
-        # Fill in the rest of the row to the right
 
+        # Fill in the rest of the row to the right (and check if we've hit the middle node)
         while True:
             new_xy = (grid[last_node][0] + 1, grid[last_node][1])
             grid[next_node] = new_xy
             if new_xy == (grid_size // 2, grid_size // 2):
                 print(f"Part 1: {next_node}")
             last_node = next_node
-
+            # Get the next node in the row; it should be the one with 2 existing connections in the grid
             next_nodes = [
                 n
                 for n in connections[last_node]
@@ -118,8 +116,8 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
                 for node, xy in transformed_grid.items()
             }
 
-            # Check if all 3 nodes line up
-            if all([transformed_grid[i] == xy_123[i] for i in xy_123]):
+            # Check if other 2 nodes also line up
+            if transformed_grid[2] == xy_123[2] and transformed_grid[3] == xy_123[3]:
                 xy = transformed_grid[light_to_check]
                 print(f"Part 2: {xy[0]},{xy[1]}\n")
                 return
