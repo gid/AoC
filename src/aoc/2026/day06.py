@@ -66,33 +66,26 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
         prior_edge_node = next_edge_nodes.pop()
         grid[prior_edge_node] = next_edge_xy
 
-        # Fill in the rest of the row to the right (and check if we've hit the centre node)
-        # Get the first node to the right of the left edge node; it should be the one with 2 existing connections in the grid
-        next_nodes = [
-            n
-            for n in connections[prior_edge_node]
-            if n not in grid and len(connections[n] & grid.keys()) == 2
-        ]
-        assert len(next_nodes) == 1
-        next_node = next_nodes[0]
+        # Fill in the rest of the row to the right
         prior_node = prior_edge_node
-
         while True:
-            next_xy = (grid[prior_node][0] + 1, grid[prior_node][1])
-            grid[next_node] = next_xy
-            if next_xy == (grid_size // 2, grid_size // 2):
-                print(f"Part 1: {next_node}")
-            prior_node = next_node
             # Get the next node in the row; it should be the one with 2 existing connections in the grid
             next_nodes = [
                 n
                 for n in connections[prior_node]
                 if n not in grid and len(connections[n] & grid.keys()) == 2
             ]
-            if not next_nodes:
+            if not next_nodes:  # reached the end of the row
                 break
             assert len(next_nodes) == 1
             next_node = next_nodes[0]
+            next_xy = (grid[prior_node][0] + 1, grid[prior_node][1])
+            grid[next_node] = next_xy
+            prior_node = next_node
+
+            # Check if we've hit the centre node (part 1)
+            if next_xy == (grid_size // 2, grid_size // 2):
+                print(f"Part 1: {next_node}")
 
     # Loop over all possible orientations of grid to find the correct alignment
     for flip in range(2):
