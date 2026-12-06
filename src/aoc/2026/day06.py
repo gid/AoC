@@ -100,6 +100,7 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
     # Loop over all possible orientations of grid to find the correct alignment
     for flip in range(2):
         for rotation in range(4):
+            # Flip and rotate the grid
             transformed_grid = dict()
             for node, xy in grid.items():
                 new_xy = xy
@@ -109,14 +110,15 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
                     new_xy = (grid_size - 1 - new_xy[1], new_xy[0])
                 transformed_grid[node] = new_xy
 
-            shift = (
-                xy_123[1][0] - transformed_grid[1][0],
-                xy_123[1][1] - transformed_grid[1][1],
-            )
+            # Shift the grid to align node 1
+            xy1, grid_xy1 = xy_123[1], transformed_grid[1]
+            shift = (xy1[0] - grid_xy1[0], xy1[1] - grid_xy1[1])
             transformed_grid = {
                 node: (xy[0] + shift[0], xy[1] + shift[1])
                 for node, xy in transformed_grid.items()
             }
+
+            # Check if all 3 nodes line up
             if all([transformed_grid[i] == xy_123[i] for i in xy_123]):
                 xy = transformed_grid[light_to_check]
                 print(f"Part 2: {xy[0]},{xy[1]}\n")
