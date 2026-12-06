@@ -23,12 +23,10 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
     connections = defaultdict(set)
 
     for line in inputs.splitlines():
-        a, *bs = line.split("-")
-        node = int(a)
-        for b in bs[0].split(","):
-            other = int(b)
-            connections[node].add(other)
-            connections[other].add(node)
+        node, connected_nodes = line.split("-")
+        for connected_node in connected_nodes.split(","):
+            connections[int(node)].add(int(connected_node))
+            connections[int(connected_node)].add(int(node))
 
     grid = dict()
     grid_size = int(len(connections) ** 0.5)
@@ -41,53 +39,53 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
             break
 
     # Add top edge to the grid by walking along from the corner
-    last_node = corner
-    next_node = list(connections[corner])[0]
+    prior_node = corner
+    next_node = list(connections[prior_node])[0]
     added_nodes = []
     while len(added_nodes) < grid_size - 1:
         added_nodes.append(next_node)
-        grid[next_node] = (grid[last_node][0] + 1, grid[last_node][1])
-        last_node = next_node
+        grid[next_node] = (grid[prior_node][0] + 1, grid[prior_node][1])
+        prior_node = next_node
         # Get the next node; it should have 1 existing connection in the grid and less than 4 total connections
         next_nodes = [
             n
-            for n in connections[last_node]
+            for n in connections[prior_node]
             if n not in grid and len(connections[n]) < 4
         ]
         assert len(next_nodes) == 1
         next_node = next_nodes[0]
 
     # Crawl down left hand edge adding rows as we go
-    last_edge_node = corner
+    prior_edge_node = corner
     while True:
-        next_edge_xy = (grid[last_edge_node][0], grid[last_edge_node][1] + 1)
-        next_edge_nodes = connections[last_edge_node] - grid.keys()
-        if not next_edge_nodes:
+        next_edge_xy = (grid[prior_edge_node][0], grid[prior_edge_node][1] + 1)
+        next_edge_nodes = connections[prior_edge_node] - grid.keys()
+        if not next_edge_nodes:  # Reached the end of the left edge
             break
         assert len(next_edge_nodes) == 1
-        last_edge_node = next_edge_nodes.pop()
-        grid[last_edge_node] = next_edge_xy
+        prior_edge_node = next_edge_nodes.pop()
+        grid[prior_edge_node] = next_edge_xy
         # Get the first node to the right of the left edge node; it should be the one with 2 existing connections in the grid
         next_nodes = [
             n
-            for n in connections[last_edge_node]
+            for n in connections[prior_edge_node]
             if n not in grid and len(connections[n] & grid.keys()) == 2
         ]
         assert len(next_nodes) == 1
         next_node = next_nodes[0]
-        last_node = last_edge_node
+        prior_node = prior_edge_node
 
-        # Fill in the rest of the row to the right (and check if we've hit the middle node)
+        # Fill in the rest of the row to the right (and check if we've hit the centre node)
         while True:
-            new_xy = (grid[last_node][0] + 1, grid[last_node][1])
+            new_xy = (grid[prior_node][0] + 1, grid[prior_node][1])
             grid[next_node] = new_xy
             if new_xy == (grid_size // 2, grid_size // 2):
                 print(f"Part 1: {next_node}")
-            last_node = next_node
+            prior_node = next_node
             # Get the next node in the row; it should be the one with 2 existing connections in the grid
             next_nodes = [
                 n
-                for n in connections[last_node]
+                for n in connections[prior_node]
                 if n not in grid and len(connections[n] & grid.keys()) == 2
             ]
             if not next_nodes:
