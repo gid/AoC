@@ -14,8 +14,8 @@ example_input = """7-8
 3-1
 8-3"""
 
-EXAMPLE_XY_123 = {1: (11, 20), 2: (10, 22), 3: (12, 20)}
-ACTUAL_XY_123 = {1: (47, 30), 2: (29, 59), 3: (56, 35)}
+EXAMPLE_123 = {1: (11, 20), 2: (10, 22), 3: (12, 20)}
+ACTUAL_123 = {1: (47, 30), 2: (29, 59), 3: (56, 35)}
 
 
 def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
@@ -33,59 +33,39 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
     grid = dict()
     grid_size = int(len(connections) ** 0.5)
 
-    # Print grid for debugging making sure each node is printed in a 5 character width field
-    def print_grid():
-        for y in range(grid_size):
-            row = ""
-            for x in range(grid_size):
-                node = None
-                for n, xy in grid.items():
-                    if xy == (x, y):
-                        node = n
-                        break
-                row += f"{node if node is not None else '.':5}"
-            print(row)
-
-    # Find a corner and assign it to origin
-    for k, v in connections.items():
-        if len(v) == 2:
-            corner = k
+    # Find a corner and assign it to the origin
+    for node, neighbours in connections.items():
+        if len(neighbours) == 2:
+            corner = node
             grid[corner] = (0, 0)
             break
 
-    # Add top edge to the grid
+    # Add top edge to the grid by walking along from the corner
     last_node = corner
     next_node = list(connections[corner])[0]
     added_nodes = []
     while len(added_nodes) < grid_size - 1:
         added_nodes.append(next_node)
-        xy = grid[last_node]
-        grid[next_node] = (xy[0] + 1, xy[1])
+        grid[next_node] = (grid[last_node][0] + 1, grid[last_node][1])
         last_node = next_node
-        next_nodes = connections[last_node] - grid.keys()
 
-        # Get the next new node; it should have 1 existing connection in the grid and less than 4 total connections
+        # Get the next node; it should have 1 existing connection in the grid and less than 4 total connections
         next_nodes = [
             n
             for n in connections[last_node]
             if n not in grid and len(connections[n]) < 4
         ]
-        assert (
-            len(next_nodes) == 1
-        ), f"Expected exactly one next node to the right of {last_node}, got {next_nodes}"
+        assert len(next_nodes) == 1
         next_node = next_nodes[0]
 
     # Crawl down left hand edge adding rows as we go
     last_edge_node = corner
     while True:
-        xy = grid[last_edge_node]
-        next_edge_xy = (xy[0], xy[1] + 1)
+        next_edge_xy = (grid[last_edge_node][0], grid[last_edge_node][1] + 1)
         next_edge_nodes = connections[last_edge_node] - grid.keys()
         if not next_edge_nodes:
             break
-        assert (
-            len(next_edge_nodes) == 1
-        ), f"Expected exactly one next left edge, got {next_edge_nodes}"
+        assert len(next_edge_nodes) == 1
         last_edge_node = next_edge_nodes.pop()
         grid[last_edge_node] = next_edge_xy
 
@@ -95,28 +75,27 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
             for n in connections[last_edge_node]
             if n not in grid and len(connections[n] & grid.keys()) == 2
         ]
-        assert (
-            len(next_nodes) == 1
-        ), f"At {last_edge_node}: Expected exactly one next node, got {next_nodes}"
+        assert len(next_nodes) == 1
         next_node = next_nodes[0]
         last_node = last_edge_node
         # Fill in the rest of the row to the right
-        added_nodes = []
-        while len(added_nodes) < grid_size - 1:
-            added_nodes.append(next_node)
-            xy = grid[last_node]
-            new_xy = (xy[0] + 1, xy[1])
+
+        while True:
+            new_xy = (grid[last_node][0] + 1, grid[last_node][1])
             grid[next_node] = new_xy
             if new_xy == (grid_size // 2, grid_size // 2):
                 print(f"Part 1: {next_node}")
             last_node = next_node
-            next_nodes = connections[last_node] - grid.keys()
-            for next_node in next_nodes:
-                existing_connections = connections[next_node] & grid.keys()
-                if len(existing_connections) == 2:
-                    break
 
-    print_grid()
+            next_nodes = [
+                n
+                for n in connections[last_node]
+                if n not in grid and len(connections[n] & grid.keys()) == 2
+            ]
+            if not next_nodes:
+                break
+            assert len(next_nodes) == 1
+            next_node = next_nodes[0]
 
     # Loop over all possible orientations of grid to find the correct alignment
     for flip in range(2):
@@ -145,5 +124,5 @@ def solve(inputs: str, xy_123: dict[int, tuple[int, int]], light_to_check: int):
 
 
 if __name__ == "__main__":
-    solve(example_input, EXAMPLE_XY_123, 7)
-    solve(actual_input, ACTUAL_XY_123, 2026)
+    solve(example_input, EXAMPLE_123, 7)
+    solve(actual_input, ACTUAL_123, 2026)
