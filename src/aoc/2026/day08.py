@@ -11,11 +11,10 @@ Password start: 60
 Password length: 8"""
 
 
-def min_n(x: int) -> int:
-    if x <= 0:
-        return 0
-    n = (isqrt(8 * x + 1) - 1) // 2
-    if n * (n + 1) // 2 < x:
+def min_n(target: int) -> int:
+    # Find the minimum number of steps need to get a password of length 'target'
+    n = (isqrt(8 * target + 1) - 1) // 2
+    if n * (n + 1) // 2 < target:
         n += 1
     return n
 
@@ -23,19 +22,22 @@ def min_n(x: int) -> int:
 def get_password_character_from_seed(seed: str, pos: int) -> str:
     if pos < len(seed):
         return seed[pos]
-    n = min_n(pos - len(seed) + 1)
+
+    target_length = pos - len(seed) + 1
+    n = min_n(target_length)
     length_password_after_prior_step = len(seed) + ((n - 1) * n // 2)
     pos_in_substring = pos - length_password_after_prior_step
-    # But substring is reversed, so we need to find the correct index in the substring
+    # But substring is reversed, so we need to correct the index in the substring
     pos_in_substring = (n - 1) - pos_in_substring
-    return get_password_character_from_seed(seed, n - 1 + pos_in_substring)
+    pos_in_string = n - 1 + pos_in_substring
+    return get_password_character_from_seed(seed, pos_in_string)
 
 
 def get_password(seed: str, password_start: int, password_length: int) -> str:
     password = ""
     for i in range(password_length):
-        # print(f"Getting character: {EXTENDED_PASSWORD[password_start - 1 + i]}")
-        password += get_password_character_from_seed(seed, password_start - 1 + i)
+        pos_in_string = password_start - 1 + i
+        password += get_password_character_from_seed(seed, pos_in_string)
     return password
 
 
@@ -54,8 +56,3 @@ def solve(inputs: str):
 if __name__ == "__main__":
     solve(example_input)
     solve(actual_input)
-    """
-abcdeacbedccaedebcaecdebcaaccdebcdeaccdebbedeaccdeacbedeaccd
-abcdeacbedccaedebcaecdebcaaccdebcdeaccdebbedeaccde
-abcdeacbedccaedebcaecdebcaaccdebcdeaccdeb
-"""
