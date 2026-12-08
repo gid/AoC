@@ -103,7 +103,7 @@ def solve_all(
 
     pivots: dict[str, tuple[Coefficients, complex]] = {}
     for coefficients, rhs in rows:
-        new_pivot = _eliminate(coefficients, rhs, pivots, rank.get, tol)
+        new_pivot = _eliminate(coefficients, rhs, pivots, lambda v: rank[v], tol)
         if new_pivot is not None:
             variable, pivot_coefficients, pivot_rhs = new_pivot
             pivots[variable] = (pivot_coefficients, pivot_rhs)
