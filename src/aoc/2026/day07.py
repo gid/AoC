@@ -1,7 +1,6 @@
 """https://adventofcode.com/2026/day/7"""
 
-from collections import defaultdict, deque
-from dataclasses import dataclass
+from collections.abc import Callable
 
 from aoc_utils import get_input_data
 
@@ -17,146 +16,161 @@ SHOVEL is between F and C
 F is at 9960,13817
 D is between E and B"""
 
-# Instruction types (numbered so they can be sorted)
-EQUIVALENT_TO = "1-equivalent to"
-OFFSET = "2-offset"
-BETWEEN = "3-between"
-EXTENDS = "4-extends"
+Coefficients = dict[str, float]
+Equation = tuple[Coefficients, complex]
 
 
-@dataclass(frozen=True, order=True)
-class Instruction:
-    instruction_type: str
-    other: str | None = None
-    offset: tuple[int, int] = (0, 0)
-    dependents: tuple[str, str] | None = None
+# Equation helpers ----------------------------------------------------------------------------------------
+def between_equation(lhs: str, a: str, b: str) -> Equation:
+    """'LHS is between A and B' becomes the constraint constraint  2*lhs - a - b = 0."""
+    return ({lhs: 2, a: -1, b: -1}, 0j)
 
 
-locations: dict[str, tuple[int, int]] = dict()
-instructions = defaultdict(set)
-
-debug = False
-
-
-def resolve_location(subject_to_find: str) -> tuple[int, int]:
-
-    while subject_to_find not in locations:
-        changes = False
-        for subject, subject_instructions in instructions.items():
-            if subject in locations:
-                continue
-            for instruction in subject_instructions:
-                location = resolve_instruction(instruction)
-                if location is not None:
-                    if debug:
-                        print(f"Adding location for {subject}")
-                    locations[subject] = location
-                    changes = True
-        if not changes:
-            raise ValueError(f"Cannot resolve location for {subject_to_find}")
-
-    return locations[subject_to_find]
+def offset_equation(lhs: str, a: str, k: complex) -> Equation:
+    """'LHS is k from A' becomes the constraint  a  - lhs = k"""
+    return ({a: 1, lhs: -1}, -complex(k))
 
 
-def resolve_instruction(instruction: Instruction):
-    if instruction.instruction_type == EQUIVALENT_TO:
-        assert instruction.other is not None
-        return locations.get(instruction.other)
+# Solver --------------------------------------------------------------------------------------------------
+def _reduce_with_known(
+    equations: list[Equation],
+    known_values: dict[str, complex],
+    tol: float,
+) -> list[Equation]:
+    """Fold known values into the right-hand sides, leaving equations over the unknowns only."""
+    rows: list[Equation] = []
+    for coefficients, rhs in equations:
+        unknown_coefficients: Coefficients = {}
+        residual = complex(rhs)
+        for name, coeff in coefficients.items():
+            if name in known_values:
+                residual -= coeff * known_values[name]
+            else:
+                unknown_coefficients[name] = unknown_coefficients.get(name, 0.0) + coeff
+        unknown_coefficients = {
+            n: c for n, c in unknown_coefficients.items() if abs(c) > tol
+        }
+        if unknown_coefficients:
+            rows.append((unknown_coefficients, residual))
+        elif abs(residual) > tol:  # abs() = distance of the 2D residual from origin
+            raise ValueError(
+                "Inconsistent equations: a known-only equation does not hold."
+            )
+    return rows
 
-    if instruction.instruction_type == OFFSET:
-        assert instruction.other is not None
-        xy = locations.get(instruction.other)
-        if xy is None:
-            return None
-        return (xy[0] + instruction.offset[0], xy[1] + instruction.offset[1])
 
-    if instruction.instruction_type == BETWEEN:
-        dependents = instruction.dependents
-        assert dependents is not None
-        xy1 = locations.get(dependents[0])
-        xy2 = locations.get(dependents[1])
-        if xy1 is None or xy2 is None:
-            return None
-        return ((xy1[0] + xy2[0]) // 2, (xy1[1] + xy2[1]) // 2)
-
-    if instruction.instruction_type == EXTENDS:
-        dependents = instruction.dependents
-        assert dependents is not None
-        xy1 = locations.get(dependents[0])
-        xy2 = locations.get(dependents[1])
-        if xy1 is None or xy2 is None:
-            return None
-        dx, dy = xy2[0] - xy1[0], xy2[1] - xy1[1]
-        return (xy2[0] + dx, xy2[1] + dy)
-
+def _eliminate(
+    coefficients: Coefficients,
+    rhs: complex,
+    pivots: dict[str, tuple[Coefficients, complex]],
+    rank_of: Callable[[str], int],
+    tol: float,
+) -> tuple[str, Coefficients, complex] | None:
+    """Reduce one row against the current pivots. Returns a new pivot (variable, normalised coefficients, normalised rhs)
+    or None if the row collapses. Raises if the collapsed row demands 0 == nonzero."""
+    while coefficients:
+        column = min(coefficients, key=rank_of)
+        if column in pivots:
+            pivot_coefficients, pivot_rhs = pivots[column]
+            factor = coefficients[column]  # real
+            for name, pivot_coeff in pivot_coefficients.items():
+                updated = coefficients.get(name, 0.0) - factor * pivot_coeff
+                if abs(updated) <= tol:
+                    coefficients.pop(name, None)
+                else:
+                    coefficients[name] = updated
+            rhs -= factor * pivot_rhs  # complex -= real * complex
+        else:
+            lead = coefficients[column]  # real
+            return column, {n: c / lead for n, c in coefficients.items()}, rhs / lead
+    if abs(rhs) > tol:
+        raise ValueError("Inconsistent equations.")
     return None
+
+
+def solve_all(
+    equations: list[Equation],
+    known_values: dict[str, complex],
+    tol: float = 1e-9,
+) -> dict[str, complex]:
+    """One elimination pass plus back-substitution. Returns {variable: value} for every variable the system determines
+    (knowns included). Any variable absent from the result is not uniquely determined.
+    """
+    rows = _reduce_with_known(equations, known_values, tol)
+
+    names = sorted({name for coefficients, _ in rows for name in coefficients})
+    rank = {name: i for i, name in enumerate(names)}
+
+    pivots: dict[str, tuple[Coefficients, complex]] = {}
+    for coefficients, rhs in rows:
+        new_pivot = _eliminate(coefficients, rhs, pivots, rank.get, tol)
+        if new_pivot is not None:
+            variable, pivot_coefficients, pivot_rhs = new_pivot
+            pivots[variable] = (pivot_coefficients, pivot_rhs)
+
+    determined: dict[str, complex] = dict(known_values)
+    for variable in sorted(pivots, key=lambda v: rank[v], reverse=True):
+        coefficients, rhs = pivots[variable]
+        value = rhs
+        resolved = True
+        for name, coeff in coefficients.items():
+            if name == variable:
+                continue
+            if name in determined:  # higher-ranked, already back-substituted
+                value -= coeff * determined[name]
+            else:  # a free variable remains -> not determined
+                resolved = False
+                break
+        if resolved:
+            determined[variable] = value
+    return determined
+
+
+def solve_for_variable(
+    target: str,
+    equations: list[Equation],
+    known_values: dict[str, complex],
+    tol: float = 1e-9,
+) -> complex:
+    determined = solve_all(equations, known_values, tol)
+    if target not in determined:
+        raise ValueError(
+            f"{target!r} is not uniquely determined by the given equations."
+        )
+    return determined[target]
+
+
+# ---------------------------------------------------------------------------------------------------------
 
 
 def solve(inputs: str, do_part2=True):
 
-    # Empty global dictionaries
-    instructions.clear()
-    locations.clear()
-
-    between_instructions = defaultdict(list)
+    known_values: dict[str, complex] = dict()
+    equations: list[Equation] = []
 
     for line in inputs.splitlines():
         tokens = line.split()
-        subject = tokens[0]
+        lhs = tokens[0]
         if " is at " in line:
             xy = tokens[-1].split(",")
-            locations[subject] = (int(xy[0]), int(xy[1]))
+            known_values[lhs] = complex(float(xy[0]), float(xy[1]))
         elif " from " in line:
+            a = tokens[-1]
             xy = tokens[2].split(",")
-            offset = (int(xy[0]), int(xy[1]))
-            neg_offset = (-offset[0], -offset[1])
-            other = tokens[-1]
-            instructions[subject].add(
-                Instruction(instruction_type=OFFSET, offset=offset, other=other)
-            )
-            instructions[other].add(
-                Instruction(instruction_type=OFFSET, offset=neg_offset, other=subject)
-            )
+            k = complex(float(xy[0]), float(xy[1]))
+            equations.append(offset_equation(lhs, a, k))
         elif " between " in line:
-            dependent1, dependent2 = tokens[3], tokens[5]
-            dependents = (dependent1, dependent2)
-            if dependent1 < dependent2:
-                dependents = (dependent2, dependent1)
-            between_instructions[dependents].append(subject)
-            instructions[subject].add(
-                Instruction(
-                    instruction_type=BETWEEN, dependents=(dependents[0], dependents[1])
-                )
-            )
-            instructions[dependent2].add(
-                Instruction(instruction_type=EXTENDS, dependents=(dependent1, subject))
-            )
-            instructions[dependent1].add(
-                Instruction(instruction_type=EXTENDS, dependents=(dependent2, subject))
-            )
+            a, b = tokens[3], tokens[5]
+            equations.append(between_equation(lhs, a, b))
 
-    # Add equivalent instructions for equivalent between dependencies
-    for _, subjects in between_instructions.items():
-        for i, a in enumerate(subjects):
-            for b in subjects[i + 1 :]:
-                instructions[a].add(
-                    Instruction(instruction_type=EQUIVALENT_TO, other=b)
-                )
-                instructions[b].add(
-                    Instruction(instruction_type=EQUIVALENT_TO, other=a)
-                )
-    global debug
+    xy = solve_for_variable("SHOVEL", equations, known_values)
+    print(f"Part 1: {int(xy.real)},{int(xy.imag)}")
 
-    xy = resolve_location("SHOVEL")
-    assert xy is not None
-    print(f"Part 1: {xy[0]},{xy[1]}")
-
-    debug = do_part2
     if do_part2:
-        debug = True
-        xy = resolve_location("X")
-        assert xy is not None
-        print(f"Part 2: {xy[0]},{xy[1]}\n")
+        xy = solve_for_variable("X", equations, known_values)
+        print(f"Part 2: {int(xy.real)},{int(xy.imag)}\n")
+    else:
+        print()
 
 
 if __name__ == "__main__":
