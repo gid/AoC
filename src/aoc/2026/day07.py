@@ -1,5 +1,8 @@
 """https://adventofcode.com/2026/day/7"""
 
+from collections import defaultdict, deque
+from dataclasses import dataclass
+
 from aoc_utils import get_input_data
 
 actual_input = get_input_data(2026, 7)
@@ -14,66 +17,145 @@ SHOVEL is between F and C
 F is at 9960,13817
 D is between E and B"""
 
+# Instruction types (numbered so they can be sorted)
+EQUIVALENT_TO = "1-equivalent to"
+OFFSET = "2-offset"
+BETWEEN = "3-between"
+EXTENDS = "4-extends"
 
+
+@dataclass(frozen=True, order=True)
 class Instruction:
-    def __init__(self, line: str):
-        tokens = line.split()
-        self.subject = tokens[0]
-        self.dependents = []
-        self.location = None
-        self.offset = (0, 0)
-        self.type = None
-        if " is at " in line:
-            self.type = "at"
-            self.location = tuple(map(int, tokens[-1].split(",")))
-        elif " from " in line:
-            self.type = "offset"
-            self.offset = tuple(map(int, tokens[2].split(",")))
-            self.dependents.append(tokens[-1])
-        elif " between " in line:
+    instruction_type: str
+    other: str | None = None
+    offset: tuple[int, int] = (0, 0)
+    dependents: tuple[str, str] | None = None
 
-            self.type = "between"
-            self.dependents.append(tokens[3])
-            self.dependents.append(tokens[5])
 
-    def resolve_location(self, instructions):
-        if self.type == "at":
-            return self.location
-        elif self.type == "offset":
-            dependent_location = instructions[self.dependents[0]].resolve_location(
-                instructions
-            )
-            return (
-                dependent_location[0] + self.offset[0],
-                dependent_location[1] + self.offset[1],
-            )
-        elif self.type == "between":
-            loc1 = instructions[self.dependents[0]].resolve_location(instructions)
-            loc2 = instructions[self.dependents[1]].resolve_location(instructions)
-            return ((loc1[0] + loc2[0]) // 2, (loc1[1] + loc2[1]) // 2)
+locations: dict[str, tuple[int, int]] = dict()
+instructions = defaultdict(set)
+
+debug = False
+
+
+def resolve_location(subject_to_find: str) -> tuple[int, int]:
+
+    while subject_to_find not in locations:
+        changes = False
+        for subject, subject_instructions in instructions.items():
+            if subject in locations:
+                continue
+            for instruction in subject_instructions:
+                location = resolve_instruction(instruction)
+                if location is not None:
+                    if debug:
+                        print(f"Adding location for {subject}")
+                    locations[subject] = location
+                    changes = True
+        if not changes:
+            raise ValueError(f"Cannot resolve location for {subject_to_find}")
+
+    return locations[subject_to_find]
+
+
+def resolve_instruction(instruction: Instruction):
+    if instruction.instruction_type == EQUIVALENT_TO:
+        assert instruction.other is not None
+        return locations.get(instruction.other)
+
+    if instruction.instruction_type == OFFSET:
+        assert instruction.other is not None
+        xy = locations.get(instruction.other)
+        if xy is None:
+            return None
+        return (xy[0] + instruction.offset[0], xy[1] + instruction.offset[1])
+
+    if instruction.instruction_type == BETWEEN:
+        dependents = instruction.dependents
+        assert dependents is not None
+        xy1 = locations.get(dependents[0])
+        xy2 = locations.get(dependents[1])
+        if xy1 is None or xy2 is None:
+            return None
+        return ((xy1[0] + xy2[0]) // 2, (xy1[1] + xy2[1]) // 2)
+
+    if instruction.instruction_type == EXTENDS:
+        dependents = instruction.dependents
+        assert dependents is not None
+        xy1 = locations.get(dependents[0])
+        xy2 = locations.get(dependents[1])
+        if xy1 is None or xy2 is None:
+            return None
+        dx, dy = xy2[0] - xy1[0], xy2[1] - xy1[1]
+        return (xy2[0] + dx, xy2[1] + dy)
+
+    return None
 
 
 def solve(inputs: str, do_part2=True):
 
-    instructions = dict()
+    # Empty global dictionaries
+    instructions.clear()
+    locations.clear()
 
-    shovel_instruction = None
-    x_instruction = None
+    between_instructions = defaultdict(list)
+
     for line in inputs.splitlines():
-        instruction = Instruction(line)
-        instructions[instruction.subject] = instruction
-        if instruction.subject == "SHOVEL":
-            shovel_instruction = instruction
-        if instruction.subject == "X":
-            x_instruction = instruction
+        tokens = line.split()
+        subject = tokens[0]
+        if " is at " in line:
+            xy = tokens[-1].split(",")
+            locations[subject] = (int(xy[0]), int(xy[1]))
+        elif " from " in line:
+            xy = tokens[2].split(",")
+            offset = (int(xy[0]), int(xy[1]))
+            neg_offset = (-offset[0], -offset[1])
+            other = tokens[-1]
+            instructions[subject].add(
+                Instruction(instruction_type=OFFSET, offset=offset, other=other)
+            )
+            instructions[other].add(
+                Instruction(instruction_type=OFFSET, offset=neg_offset, other=subject)
+            )
+        elif " between " in line:
+            dependent1, dependent2 = tokens[3], tokens[5]
+            dependents = (dependent1, dependent2)
+            if dependent1 < dependent2:
+                dependents = (dependent2, dependent1)
+            between_instructions[dependents].append(subject)
+            instructions[subject].add(
+                Instruction(
+                    instruction_type=BETWEEN, dependents=(dependents[0], dependents[1])
+                )
+            )
+            instructions[dependent2].add(
+                Instruction(instruction_type=EXTENDS, dependents=(dependent1, subject))
+            )
+            instructions[dependent1].add(
+                Instruction(instruction_type=EXTENDS, dependents=(dependent2, subject))
+            )
 
-    assert shovel_instruction is not None
-    xy = shovel_instruction.resolve_location(instructions)
+    # Add equivalent instructions for equivalent between dependencies
+    for _, subjects in between_instructions.items():
+        for i, a in enumerate(subjects):
+            for b in subjects[i + 1 :]:
+                instructions[a].add(
+                    Instruction(instruction_type=EQUIVALENT_TO, other=b)
+                )
+                instructions[b].add(
+                    Instruction(instruction_type=EQUIVALENT_TO, other=a)
+                )
+    global debug
+
+    xy = resolve_location("SHOVEL")
+    assert xy is not None
     print(f"Part 1: {xy[0]},{xy[1]}")
 
+    debug = do_part2
     if do_part2:
-        assert x_instruction is not None
-        xy = x_instruction.resolve_location(instructions)
+        debug = True
+        xy = resolve_location("X")
+        assert xy is not None
         print(f"Part 2: {xy[0]},{xy[1]}\n")
 
 
