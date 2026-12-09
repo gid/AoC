@@ -77,24 +77,17 @@ def solve(inputs: str):
     while True:
         traces_to_add = dict()
         for x, y in damaged_traces:
-            if (x, y) == (1, 0):
-                pass
             possible_directions = set()
             known_directions = set()
             for direction in [LEFT, RIGHT, UP, DOWN]:
-                dx, dy = direction
-                neighbour = (x + dx, y + dy)
+                neighbour = (x + direction[0], y + direction[1])
                 if neighbour in obstructions:
                     continue
                 if neighbour in traces:
                     if traces[neighbour] in TRACE_OBSTRUCTIONS[direction]:
                         continue
-                    else:
-                        known_directions.add(direction)
+                    known_directions.add(direction)
                 possible_directions.add(direction)
-
-            if len(possible_directions) == 1:
-                raise ValueError(f"Only one possible direction at {(x, y)}")
 
             if len(possible_directions) == 2:
                 known_directions = possible_directions
@@ -103,37 +96,36 @@ def solve(inputs: str):
                 traces_to_add[(x, y)] = TRACES_FROM_DEDUCTION[
                     frozenset(known_directions)
                 ]
-                # deduced_trace = TRACES_FROM_DEDUCTION[frozenset(known_directions)]
-                # print(
-                #     f"Deduced trace '{deduced_trace}' at {(x, y)} based on known directions {known_directions}"
-                # )
 
         if not traces_to_add:
             break
+
         damaged_traces -= set(traces_to_add.keys())
         traces.update(traces_to_add)
 
-    # # Print grid
-    # for y in range(height):
-    #     row = ""
-    #     for x in range(width):
-    #         if (x, y) in traces:
-    #             row += traces[(x, y)]
-    #         elif (x, y) in obstructions:
-    #             row += OBSTRUCTION
-    #         else:
-    #             row += DAMAGED_TRACE
-    #     print(row)
+    def print_grid():
+        print()
+        for y in range(height):
+            row = "    "
+            for x in range(width):
+                if (x, y) in traces:
+                    row += traces[(x, y)]
+                elif (x, y) in obstructions:
+                    row += OBSTRUCTION
+                else:
+                    row += DAMAGED_TRACE
+            print(row)
+        print()
 
-    # compute print time
-    print_time = 0
-    for (x, y), trace in traces.items():
-        base_time = BASE_PRINT_TIMES[trace]
-        multiplier = 1 + y + (x * 1_000)
-        print_time += base_time * multiplier
-        # print(f"Adding {base_time} * {multiplier} for trace '{trace}' at {(x, y)}")
+    def compute_print_time():
+        print_time = 0
+        for (x, y), trace in traces.items():
+            base_time = BASE_PRINT_TIMES[trace]
+            multiplier = 1 + y + (x * 1_000)
+            print_time += base_time * multiplier
+        return print_time
 
-    print(f"Part 1: {print_time}")
+    print(f"Part 1: {compute_print_time()}")
     print(f"Part 2: {False}\n")
 
 
