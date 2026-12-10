@@ -49,33 +49,8 @@ DIRECTIONS = [UP, DOWN, LEFT, RIGHT]
 Xy = tuple[int, int]
 
 
-def find_shortest_path(
-    robot: Xy, other_robots: list[Xy], crystals: set[Xy], shelters: list[Xy]
-) -> list[Xy]:
-    """BFS from robot to the nearest shelter. Returns path stepped into (start excluded)."""
-    blocked = crystals | set(other_robots)
-    targets = set(shelters)
-    came_from: dict[Xy, Xy | None] = {robot: None}
-    queue = deque([robot])
-    while queue:
-        pos = queue.popleft()
-        if pos in targets:
-            path = []
-            while pos != robot:
-                path.append(pos)
-                pos = came_from[pos]
-            return path[::-1]
-        x, y = pos
-        for dx, dy in DIRECTIONS:
-            nxt = (x + dx, y + dy)
-            if nxt not in blocked and nxt not in came_from:
-                came_from[nxt] = pos
-                queue.append(nxt)
-    raise ValueError(f"No path from robot at {robot}to any shelter")
-
-
-def _distances_to_shelters(crystals: set[Xy], shelters: list[Xy]) -> dict[Xy, int]:
-    """Multi-source BFS: distance from every reachable cell to its nearest shelter."""
+def distances_to_shelters(crystals: set[Xy], shelters: list[Xy]) -> dict[Xy, int]:
+    """Distance from every reachable cell to its nearest shelter."""
     distances = {shelter: 0 for shelter in shelters}
     queue = deque(shelters)
     while queue:
@@ -88,37 +63,34 @@ def _distances_to_shelters(crystals: set[Xy], shelters: list[Xy]) -> dict[Xy, in
     return distances
 
 
-def find_simultaneous_paths(
-    robots: list[Xy], crystals: set[Xy], shelters: list[Xy]
-) -> int:
-    """A* to get all robots into shelters simultaneously"""
-    distances = _distances_to_shelters(crystals, shelters)
-    if any(robot not in distances for robot in robots):
-        raise ValueError("A robot cannot reach any shelter")
+def find_shortest_paths(robots: list[Xy], crystals: set[Xy], shelters: list[Xy]) -> int:
+    """A* to get all robots into shelters simultaneously.
+    The heuristic is the maximum distance of any robot to its nearest shelter.
+    """
+    distances = distances_to_shelters(crystals, shelters)
 
-    # Heuristic: furthest robot's distance to a shelter
     start = tuple(robots)
     best = {start: 0}
-    heap = [(max(distances[p] for p in start), 0, start)]
+    heap = [(max(distances[xy] for xy in start), 0, start)]
     while heap:
         _, g, state = heapq.heappop(heap)
-        if all(distances[p] == 0 for p in state):
+        if all(distances[xy] == 0 for xy in state):
             return g
         if g > best[state]:
             continue
         for dx, dy in DIRECTIONS:
-            nxt = tuple(
-                p if (q := (p[0] + dx, p[1] + dy)) in crystals else q for p in state
+            next_xy = tuple(
+                xy if (q := (xy[0] + dx, xy[1] + dy)) in crystals else q for xy in state
             )
-            if nxt != state and g + 1 < best.get(nxt, inf):
-                best[nxt] = g + 1
+            if next_xy != state and g + 1 < best.get(next_xy, inf):
+                best[next_xy] = g + 1
                 heapq.heappush(
-                    heap, (g + 1 + max(distances[p] for p in nxt), g + 1, nxt)
+                    heap, (g + 1 + max(distances[xy] for xy in next_xy), g + 1, next_xy)
                 )
     raise ValueError("No instruction sequence brings all robots to shelters")
 
 
-def solve_region(inputs: str, part2: bool = False) -> int:
+def solve_region(inputs: str, part2: bool = False) -> tuple[int, int]:
     crystals = set()
     shelters = list()
     robots = list()
@@ -131,32 +103,27 @@ def solve_region(inputs: str, part2: bool = False) -> int:
             elif c == ROBOT:
                 robots.append((x, y))
 
-    if part2:
-        return find_simultaneous_paths(robots, crystals, shelters)
+    part1 = 0
+    for robot in robots:
+        path_length = find_shortest_paths([robot], crystals, shelters)
+        part1 += path_length
 
-    steps = 0
-    for i, robot in enumerate(robots):
-        other_robots = robots[:i] + robots[i + 1 :]
-        path = find_shortest_path(robot, other_robots, crystals, shelters)
-        steps += len(path)
+    part2 = find_shortest_paths(robots, crystals, shelters)
 
-    return steps
+    return part1, part2
 
 
 def solve(inputs: str):
     region_inputs = inputs.strip().split("\n\n")
 
-    answer = 1
+    total1, total2 = 1, 1
     for region_input in region_inputs:
-        answer *= solve_region(region_input)
+        part1, part2 = solve_region(region_input)
+        total1 *= part1
+        total2 *= part2
 
-    print(f"Part 1: {answer}")
-
-    answer = 1
-    for region_input in region_inputs:
-        answer *= solve_region(region_input, part2=True)
-
-    print(f"Part 2: {answer}\n")
+    print(f"Part 1: {total1}")
+    print(f"Part 2: {total2}\n")
 
 
 if __name__ == "__main__":
