@@ -72,8 +72,11 @@ DEDUCE_TRACES = {
     frozenset({DOWN, UP}): VERTICAL_TRACE,
     frozenset({LEFT, RIGHT}): HORIZONTAL_TRACE,
 }
+ON = 1
+OFF = 0
 
 Xy = tuple[int, int]
+Edge = tuple[Xy, Xy]
 
 
 class DeadEnd(Exception):
@@ -180,12 +183,6 @@ def deduce_traces(
         raise
 
     return deduced_cells
-
-
-ON = 1
-OFF = 0
-
-Edge = tuple[Xy, Xy]
 
 
 def edge_between(xy: Xy, neighbour: Xy) -> Edge:
@@ -441,6 +438,8 @@ def solve(inputs: str):
 
     traces = fill_in_traces(traces, damaged_traces, obstructions)
     print(f"Part 2: {compute_print_time(traces)}\n")
+
+    # print_grid(traces, obstructions, width, height)
 
 
 if __name__ == "__main__":
