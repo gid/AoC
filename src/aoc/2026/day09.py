@@ -73,28 +73,11 @@ DEDUCE_TRACES = {
     frozenset({LEFT, RIGHT}): HORIZONTAL_TRACE,
 }
 
-CANDIDATE_TRACES = {
-    LEFT: (TOP_LEFT_TRACE, BOTTOM_LEFT_TRACE, HORIZONTAL_TRACE),
-    RIGHT: (TOP_RIGHT_TRACE, BOTTOM_RIGHT_TRACE, HORIZONTAL_TRACE),
-    UP: (TOP_RIGHT_TRACE, TOP_LEFT_TRACE, VERTICAL_TRACE),
-    DOWN: (BOTTOM_LEFT_TRACE, BOTTOM_RIGHT_TRACE, VERTICAL_TRACE),
-}
-
 Xy = tuple[int, int]
 
 
 class DeadEnd(Exception):
     pass
-
-
-@dataclass
-class ChoicePoint:
-    """A damaged cell where we guessed a trace, plus what we need to undo the guess."""
-
-    choice_xy: Xy
-    remaining_candidate_traces: list[str]
-    loop_length_before_choice: int
-    deduced_cells: list[Xy] = field(default_factory=list)
 
 
 def print_grid(traces, obstructions, width=6, height=6):
@@ -199,204 +182,227 @@ def deduce_traces(
     return deduced_cells
 
 
-def trace_fits(xy: Xy, trace: str, traces, obstructions) -> bool:
-    """Check a candidate trace agrees with its already-known neighbours."""
-    trace_directions = TRACE_DIRECTIONS[trace]
+ON = 1
+OFF = 0
 
-    # Every neighbour pointing at this cell must be connected to
-    if not known_directions(xy, traces) <= set(trace_directions):
-        return False
+Edge = tuple[Xy, Xy]
 
-    # Every exit must lead somewhere that can connect back
-    for direction in trace_directions:
-        neighbour = (xy[0] + direction[0], xy[1] + direction[1])
-        if neighbour in obstructions:
+
+def edge_between(xy: Xy, neighbour: Xy) -> Edge:
+    """Edges are stored with their two cells in sorted order, so each has one key."""
+    return (xy, neighbour) if xy < neighbour else (neighbour, xy)
+
+
+@dataclass
+class LoopSolver:
+    """Find the single loop through every cell by deciding, for each pair of
+    neighbouring cells, whether the edge between them is on the loop.
+
+    Every cell needs exactly two edges on. Each path fragment built so far is
+    tracked by its two ends, so edges that would close a loop too early are
+    ruled out. All changes go on a trail so a wrong guess can be undone cheaply.
+    """
+
+    cell_edges: dict[Xy, list[Edge]]
+    # Undecided edges are absent
+    edge_states: dict[Edge, int] = field(default_factory=dict)
+    # End of a path -> its other end
+    fragment_ends: dict[Xy, Xy] = field(default_factory=dict)
+    on_edge_count: int = 0
+    trail: list[tuple] = field(default_factory=list)
+    cells_to_check: deque[Xy] = field(default_factory=deque)
+    guess_count: int = 0
+
+    def set_edge(self, edge: Edge, state: int):
+        current_state = self.edge_states.get(edge)
+        if current_state == state:
+            return
+        if current_state is not None:
+            raise DeadEnd("Edge already decided the other way")
+
+        self.edge_states[edge] = state
+        self.trail.append(("edge", edge))
+        if state == ON:
+            self.on_edge_count += 1
+            self.join_fragments(*edge)
+        self.cells_to_check.extend(edge)
+
+    def set_fragment_end(self, xy: Xy, other_end: Xy | None):
+        self.trail.append(("end", xy, self.fragment_ends.get(xy)))
+        if other_end is None:
+            self.fragment_ends.pop(xy, None)
+        else:
+            self.fragment_ends[xy] = other_end
+
+    def join_fragments(self, xy: Xy, neighbour: Xy):
+        # A cell with no edges on yet is a fragment on its own
+        far_end_of_xy = self.fragment_ends.get(xy, xy)
+        far_end_of_neighbour = self.fragment_ends.get(neighbour, neighbour)
+
+        if far_end_of_xy == neighbour:
+            # Both cells are ends of the same path, so this edge closes a loop
+            if self.on_edge_count != len(self.cell_edges):
+                raise DeadEnd("Closed loop prematurely")
+            self.set_fragment_end(xy, None)
+            self.set_fragment_end(neighbour, None)
+            return
+
+        # The joined cells are no longer ends (unless they were on their own)
+        self.set_fragment_end(xy, None)
+        self.set_fragment_end(neighbour, None)
+        self.set_fragment_end(far_end_of_xy, far_end_of_neighbour)
+        self.set_fragment_end(far_end_of_neighbour, far_end_of_xy)
+
+        # Joining the new fragment's two ends would close a loop - only allowed
+        # if it would be the final edge. (For a single-edge fragment the closing
+        # edge is the one just set, so it's already decided.)
+        closing_edge = edge_between(far_end_of_xy, far_end_of_neighbour)
+        if (
+            closing_edge in self.cell_edges[far_end_of_xy]
+            and closing_edge not in self.edge_states
+            and self.on_edge_count + 1 != len(self.cell_edges)
+        ):
+            self.set_edge(closing_edge, OFF)
+
+    def edges_by_state(self, xy: Xy) -> tuple[list[Edge], list[Edge]]:
+        on_edges = []
+        undecided_edges = []
+        for edge in self.cell_edges[xy]:
+            edge_state = self.edge_states.get(edge)
+            if edge_state == ON:
+                on_edges.append(edge)
+            elif edge_state is None:
+                undecided_edges.append(edge)
+        return on_edges, undecided_edges
+
+    def propagate(self):
+        """Apply the two-edges-per-cell rule until nothing more can be forced."""
+        while self.cells_to_check:
+            xy = self.cells_to_check.popleft()
+            on_edges, undecided_edges = self.edges_by_state(xy)
+
+            if len(on_edges) > 2:
+                raise DeadEnd("Cell has more than two edges on")
+            if len(on_edges) + len(undecided_edges) < 2:
+                raise DeadEnd("Cell has fewer than two possible edges")
+            if not undecided_edges:
+                continue
+
+            if len(on_edges) == 2:
+                for edge in undecided_edges:
+                    self.set_edge(edge, OFF)
+            elif len(on_edges) + len(undecided_edges) == 2:
+                for edge in undecided_edges:
+                    self.set_edge(edge, ON)
+
+    def undo_to(self, trail_length: int):
+        self.cells_to_check.clear()
+        while len(self.trail) > trail_length:
+            trail_entry = self.trail.pop()
+            if trail_entry[0] == "edge":
+                if self.edge_states.pop(trail_entry[1]) == ON:
+                    self.on_edge_count -= 1
+            else:
+                _, xy, previous_other_end = trail_entry
+                if previous_other_end is None:
+                    self.fragment_ends.pop(xy, None)
+                else:
+                    self.fragment_ends[xy] = previous_other_end
+
+    def choose_edge_to_guess(self) -> Edge | None:
+        """Prefer an undecided edge at a path end with the fewest options."""
+        fewest_undecided_edges: list[Edge] = []
+        for xy in self.fragment_ends:
+            _, undecided_edges = self.edges_by_state(xy)
+            if undecided_edges and (
+                not fewest_undecided_edges
+                or len(undecided_edges) < len(fewest_undecided_edges)
+            ):
+                fewest_undecided_edges = undecided_edges
+                if len(fewest_undecided_edges) == 2:  # Can't do better than this
+                    break
+        if fewest_undecided_edges:
+            return fewest_undecided_edges[0]
+
+        for edges in self.cell_edges.values():
+            for edge in edges:
+                if edge not in self.edge_states:
+                    return edge
+        return None
+
+    def try_edge_state(self, edge: Edge, state: int) -> bool:
+        trail_length = len(self.trail)
+        try:
+            self.set_edge(edge, state)
+            self.propagate()
+            return True
+        except DeadEnd:
+            self.undo_to(trail_length)
             return False
-        if neighbour in traces and traces[neighbour] not in CANDIDATE_TRACES[direction]:
-            return False
-    return True
 
-
-def extend_loop_to_end(loop: list[Xy], loop_cells: set[Xy], next_xy: Xy, traces):
-    while next_xy in traces:
-        loop.append(next_xy)
-        loop_cells.add(next_xy)
-        current_xy = next_xy
-        for step_to_next in TRACE_DIRECTIONS[traces[current_xy]]:
-            candidate_xy = (
-                current_xy[0] + step_to_next[0],
-                current_xy[1] + step_to_next[1],
-            )
-            if candidate_xy not in loop_cells:
-                next_xy = candidate_xy
-                break
-        if next_xy == current_xy:
-            # Deduced traces can lead straight back to the start - leave the
-            # success check to the caller
-            exits = [
-                (current_xy[0] + step[0], current_xy[1] + step[1])
-                for step in TRACE_DIRECTIONS[traces[current_xy]]
-            ]
-            if loop[0] in exits and len(loop) > 2:
+    def backtrack(self, guesses: list[tuple[int, Edge, int]]):
+        """Undo guesses until one can be flipped from ON to OFF."""
+        while guesses:
+            trail_length, edge, guessed_state = guesses.pop()
+            self.undo_to(trail_length)
+            if guessed_state == ON and self.try_edge_state(edge, OFF):
+                guesses.append((trail_length, edge, OFF))
                 return
-            raise DeadEnd("Loop doubled back on itself")
+        raise DeadEnd("No guesses left to try")
+
+    def solve_loop(self):
+        self.propagate()
+
+        # Each guess: (trail length before it, edge, state tried)
+        guesses: list[tuple[int, Edge, int]] = []
+        while (edge := self.choose_edge_to_guess()) is not None:
+            self.guess_count += 1
+            trail_length = len(self.trail)
+            for state in (ON, OFF):
+                if self.try_edge_state(edge, state):
+                    guesses.append((trail_length, edge, state))
+                    break
+            else:
+                self.backtrack(guesses)
+
+    def traces_from_edges(self) -> dict[Xy, str]:
+        traces = {}
+        for xy in self.cell_edges:
+            on_edges, _ = self.edges_by_state(xy)
+            directions = set()
+            for edge in on_edges:
+                neighbour = edge[1] if edge[0] == xy else edge[0]
+                directions.add((neighbour[0] - xy[0], neighbour[1] - xy[1]))
+            traces[xy] = DEDUCE_TRACES[frozenset(directions)]
+        return traces
 
 
 def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
-
-    # Start at any trace
-    initial_xy = (0, 0)
-    if initial_xy not in traces:
-        initial_xy = next(iter(traces))
-
-    initial_directions = TRACE_DIRECTIONS[traces[initial_xy]]
-
-    loop: list[Xy] = [initial_xy]
-    loop_cells: set[Xy] = {initial_xy}
-
-    # Walk one way to end (doesn't matter which)
-    next_step = initial_directions[0]
-    next_xy = (initial_xy[0] + next_step[0], initial_xy[1] + next_step[1])
-    extend_loop_to_end(loop, loop_cells, next_xy, traces)
-
-    # Walk the other way to find the start of the loop
-    loop = loop[::-1]
-    next_step = initial_directions[1]
-    next_xy = (initial_xy[0] + next_step[0], initial_xy[1] + next_step[1])
-    extend_loop_to_end(loop, loop_cells, next_xy, traces)
-
-    return extend_loop_from_end(loop, loop_cells, traces, damaged_traces, obstructions)
-
-
-def undo_choice(choice: ChoicePoint, loop, loop_cells, traces, damaged_traces):
-    """Rewind the loop and traces to just before this choice was made."""
-    while len(loop) > choice.loop_length_before_choice:
-        loop_cells.discard(loop.pop())
-    remove_traces(choice.deduced_cells, traces, damaged_traces)
-    choice.deduced_cells = []
-    if choice.choice_xy in traces:
-        remove_traces([choice.choice_xy], traces, damaged_traces)
-
-
-def try_next_candidate(
-    choice: ChoicePoint, loop, loop_cells, traces, damaged_traces, obstructions
-) -> bool:
-    """Place the next workable candidate trace at the choice cell, if any remain."""
-    choice_xy = choice.choice_xy
-    while choice.remaining_candidate_traces:
-        candidate_trace = choice.remaining_candidate_traces.pop(0)
-        if not trace_fits(choice_xy, candidate_trace, traces, obstructions):
-            continue
-
-        traces[choice_xy] = candidate_trace
-        damaged_traces.remove(choice_xy)
-
-        # Look ahead: force any neighbours this placement pins down
-        damaged_neighbours = [
-            neighbour
-            for neighbour in neighbouring_cells(choice_xy)
-            if neighbour in damaged_traces
+    cells = set(traces) | damaged_traces
+    cell_edges = {
+        xy: [
+            edge_between(xy, neighbour)
+            for neighbour in neighbouring_cells(xy)
+            if neighbour in cells
         ]
-        try:
-            choice.deduced_cells = deduce_traces(
-                traces, damaged_traces, obstructions, damaged_neighbours
-            )
-        except DeadEnd:
-            remove_traces([choice_xy], traces, damaged_traces)
-            continue
+        for xy in cells
+    }
+    solver = LoopSolver(cell_edges)
 
-        loop.append(choice_xy)
-        loop_cells.add(choice_xy)
-        return True
+    # Known traces fix their exits on and their other sides off
+    for xy, trace in traces.items():
+        exit_directions = TRACE_DIRECTIONS[trace]
+        for direction in (LEFT, RIGHT, UP, DOWN):
+            neighbour = (xy[0] + direction[0], xy[1] + direction[1])
+            if direction in exit_directions:
+                if neighbour not in cells:
+                    raise DeadEnd("Trace points at an obstruction")
+                solver.set_edge(edge_between(xy, neighbour), ON)
+            elif neighbour in cells:
+                solver.set_edge(edge_between(xy, neighbour), OFF)
 
-    return False
-
-
-def extend_loop_one_step(
-    choice_stack: list[ChoicePoint],
-    loop,
-    loop_cells,
-    traces,
-    damaged_traces,
-    obstructions,
-) -> bool:
-    """Extend the loop from its end. Returns True once the loop is complete."""
-
-    loop_end = loop[-1]
-
-    for next_step in TRACE_DIRECTIONS[traces[loop_end]]:
-        next_xy = (loop_end[0] + next_step[0], loop_end[1] + next_step[1])
-        if next_xy == loop[-2]:
-            continue
-        else:
-            break
-
-    # Check for success
-    if next_xy == loop[0]:
-        if len(loop) != len(traces):
-            raise DeadEnd("Closed loop prematurely")
-        return True
-
-    if next_xy in loop_cells:
-        raise DeadEnd("Hit the loop... dead end")
-
-    if next_xy in obstructions:
-        raise DeadEnd("Hit an obstruction... dead end")
-
-    # Follow an existing trace - no choice to make
-    if next_xy in traces:
-        if traces[next_xy] not in CANDIDATE_TRACES[next_step]:
-            raise DeadEnd("Existing trace is a dead end")
-        extend_loop_to_end(loop, loop_cells, next_xy, traces)
-        return False
-
-    # Otherwise we're at a damaged trace, so make a choice
-    choice = ChoicePoint(
-        choice_xy=next_xy,
-        remaining_candidate_traces=list(CANDIDATE_TRACES[next_step]),
-        loop_length_before_choice=len(loop),
-    )
-    choice_stack.append(choice)
-    if not try_next_candidate(
-        choice, loop, loop_cells, traces, damaged_traces, obstructions
-    ):
-        raise DeadEnd("No candidate traces worked")
-    return False
-
-
-def extend_loop_from_end(
-    loop, loop_cells, traces, damaged_traces, obstructions
-) -> dict[Xy, str]:
-    """Depth-first search over damaged cells, using an explicit stack of choices.
-
-    Traces, loop and damaged cells are mutated in place and rewound on backtrack,
-    rather than copied at every step.
-    """
-    choice_stack: list[ChoicePoint] = []
-
-    while True:
-        try:
-            if extend_loop_one_step(
-                choice_stack, loop, loop_cells, traces, damaged_traces, obstructions
-            ):
-                return traces
-        except DeadEnd:
-            # Backtrack to the most recent choice that still has candidates left
-            while choice_stack:
-                latest_choice = choice_stack[-1]
-                undo_choice(latest_choice, loop, loop_cells, traces, damaged_traces)
-                if try_next_candidate(
-                    latest_choice,
-                    loop,
-                    loop_cells,
-                    traces,
-                    damaged_traces,
-                    obstructions,
-                ):
-                    break
-                choice_stack.pop()
-            else:
-                raise DeadEnd("No candidate traces worked")
+    solver.solve_loop()
+    return solver.traces_from_edges()
 
 
 def solve(inputs: str):
