@@ -21,6 +21,16 @@ TOP_RIGHT_TRACE = "7"
 BOTTOM_LEFT_TRACE = "L"
 BOTTOM_RIGHT_TRACE = "J"
 
+# Map trace symbols to better ASCII representations for printing
+PRINT_REPRESENTATIONS = {
+    VERTICAL_TRACE: "|",
+    HORIZONTAL_TRACE: "-",
+    TOP_LEFT_TRACE: "┌",
+    TOP_RIGHT_TRACE: "┐",
+    BOTTOM_LEFT_TRACE: "└",
+    BOTTOM_RIGHT_TRACE: "┘",
+}
+
 BASE_PRINT_TIMES = {
     VERTICAL_TRACE: 2,
     HORIZONTAL_TRACE: 3,
@@ -80,7 +90,7 @@ def print_grid(traces, obstructions, width=6, height=6):
         row = "    "
         for x in range(width):
             if (x, y) in traces:
-                row += traces[(x, y)]
+                row += PRINT_REPRESENTATIONS[traces[(x, y)]]
             elif (x, y) in obstructions:
                 row += OBSTRUCTION
             else:
@@ -129,13 +139,10 @@ def deduce_traces(traces, damaged_traces, obstructions):
         damaged_traces -= set(traces_to_add.keys())
 
 
-def extend_loop_to_end(loop: list[Xy], step_to_next: Xy, next_xy: Xy, traces):
+def extend_loop_to_end(loop: list[Xy], next_xy: Xy, traces):
     while next_xy in traces:
-        if traces[next_xy] in TRACE_OBSTRUCTIONS[step_to_next]:
-            raise DeadEnd("Encountered obstruction while extending loop")
         loop.append(next_xy)
         current_xy = next_xy
-        next_xy = next_xy
         for step_to_next in TRACE_DIRECTIONS[traces[current_xy]]:
             candidate_xy = (
                 current_xy[0] + step_to_next[0],
@@ -144,6 +151,8 @@ def extend_loop_to_end(loop: list[Xy], step_to_next: Xy, next_xy: Xy, traces):
             if candidate_xy not in loop:
                 next_xy = candidate_xy
                 break
+        if next_xy == current_xy:
+            raise DeadEnd("Loop doubled back on itself")
 
 
 def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
@@ -160,13 +169,13 @@ def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
     # Walk one way to end (doesn't matter which)
     next_step = initial_directions[0]
     next_xy = (initial_xy[0] + next_step[0], initial_xy[1] + next_step[1])
-    extend_loop_to_end(loop, next_step, next_xy, traces)
+    extend_loop_to_end(loop, next_xy, traces)
 
     # Walk the other way to find the start of the loop
     loop = loop[::-1]
     next_step = initial_directions[1]
     next_xy = (initial_xy[0] + next_step[0], initial_xy[1] + next_step[1])
-    extend_loop_to_end(loop, next_step, next_xy, traces)
+    extend_loop_to_end(loop, next_xy, traces)
 
     traces = extend_loop_from_end(loop, traces, damaged_traces, obstructions)
     assert traces is not None
@@ -186,7 +195,7 @@ def extend_loop_from_end(loop, traces, damaged_traces, obstructions) -> dict[Xy,
 
     # Check for success
     if next_xy == loop[0]:
-        if damaged_traces:
+        if len(loop) != len(traces):
             raise DeadEnd("Closed loop prematurely")  # Closed the loop prematurely
         return traces
 
@@ -207,15 +216,8 @@ def extend_loop_from_end(loop, traces, damaged_traces, obstructions) -> dict[Xy,
 
         # Extend loop to new end
         new_loop = loop.copy()
-        extend_loop_to_end(new_loop, next_step, next_xy, traces)
-        print(
-            f"Loop length: {len(new_loop)}   Damaged remaining: {len(damaged_traces)}"
-        )
-        print_grid(traces, obstructions)
-        try:
-            return extend_loop_from_end(new_loop, traces, damaged_traces, obstructions)
-        except DeadEnd:
-            pass
+        extend_loop_to_end(new_loop, next_xy, traces)
+        return extend_loop_from_end(new_loop, traces, damaged_traces, obstructions)
 
     # Otherwise try out all the candidate traces if we're at a damaged trace
     for next_trace in CANDIDATE_TRACES[next_step]:
@@ -225,10 +227,6 @@ def extend_loop_from_end(loop, traces, damaged_traces, obstructions) -> dict[Xy,
         new_damaged_traces.remove(next_xy)
         new_loop = loop.copy()
         new_loop.append(next_xy)
-        print(
-            f"Loop length: {len(new_loop)}   Damaged remaining: {len(new_damaged_traces)}"
-        )
-        print_grid(new_traces, obstructions)
         try:
             return extend_loop_from_end(
                 new_loop, new_traces, new_damaged_traces, obstructions
