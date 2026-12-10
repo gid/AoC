@@ -48,13 +48,6 @@ RIGHT = (1, 0)
 UP = (0, -1)
 DOWN = (0, 1)
 
-TRACE_OBSTRUCTIONS = {
-    LEFT: (TOP_RIGHT_TRACE, BOTTOM_RIGHT_TRACE, VERTICAL_TRACE),
-    RIGHT: (TOP_LEFT_TRACE, BOTTOM_LEFT_TRACE, VERTICAL_TRACE),
-    UP: (BOTTOM_LEFT_TRACE, BOTTOM_RIGHT_TRACE, HORIZONTAL_TRACE),
-    DOWN: (TOP_LEFT_TRACE, TOP_RIGHT_TRACE, HORIZONTAL_TRACE),
-}
-
 TRACE_DIRECTIONS = {
     VERTICAL_TRACE: (UP, DOWN),
     HORIZONTAL_TRACE: (LEFT, RIGHT),
@@ -83,7 +76,7 @@ class DeadEnd(Exception):
     pass
 
 
-def print_grid(traces, obstructions, width=6, height=6):
+def print_grid(traces, obstructions, width, height):
     print()
     for y in range(height):
         row = "    "
@@ -98,91 +91,11 @@ def print_grid(traces, obstructions, width=6, height=6):
     print()
 
 
-def known_directions(xy: Xy, traces) -> set[Xy]:
-    known_directions = set()
-    for direction in [LEFT, RIGHT, UP, DOWN]:
-        neighbour = (xy[0] + direction[0], xy[1] + direction[1])
-        if neighbour in traces:
-            if traces[neighbour] not in TRACE_OBSTRUCTIONS[direction]:
-                known_directions.add(direction)
-    return known_directions
-
-
-def unknown_directions(xy: Xy, traces, obstructions) -> set[Xy]:
-    unknown_directions = set()
-    for direction in {LEFT, RIGHT, UP, DOWN}:
-        neighbour = (xy[0] + direction[0], xy[1] + direction[1])
-        if neighbour not in obstructions and neighbour not in traces:
-            unknown_directions.add(direction)
-    return unknown_directions
-
-
 def neighbouring_cells(xy: Xy) -> list[Xy]:
     return [
         (xy[0] + direction[0], xy[1] + direction[1])
         for direction in (LEFT, RIGHT, UP, DOWN)
     ]
-
-
-def remove_traces(cells_to_remove, traces, damaged_traces):
-    """Undo trace placements, returning the cells to the damaged pool."""
-    for xy in cells_to_remove:
-        del traces[xy]
-        damaged_traces.add(xy)
-
-
-def deduce_traces(
-    traces, damaged_traces, obstructions, cells_to_check=None
-) -> list[Xy]:
-    """Fill in damaged traces that can only be one shape, in place.
-
-    Works from a queue: when a cell is deduced, its damaged neighbours are rechecked.
-    Returns the deduced cells so the caller can undo them. Raises DeadEnd (after
-    undoing its own changes) if any cell is left with no valid shape.
-    """
-    if cells_to_check is None:
-        cells_to_check = damaged_traces
-
-    cells_queue = deque(cells_to_check)
-    queued_cells = set(cells_queue)
-    deduced_cells: list[Xy] = []
-
-    try:
-        while cells_queue:
-            xy = cells_queue.popleft()
-            queued_cells.discard(xy)
-            if xy not in damaged_traces:
-                continue
-
-            known = known_directions(xy, traces)
-            if len(known) > 2:
-                raise DeadEnd("Too many traces point at this cell")
-
-            unknown = unknown_directions(xy, traces, obstructions)
-            possible_directions = frozenset(unknown | known)
-            if len(possible_directions) < 2:
-                raise DeadEnd("Cell has fewer than two possible exits")
-
-            if len(known) == 2:
-                deduced_trace = DEDUCE_TRACES[frozenset(known)]
-            elif len(possible_directions) == 2:
-                deduced_trace = DEDUCE_TRACES[possible_directions]
-            else:
-                continue
-
-            traces[xy] = deduced_trace
-            damaged_traces.remove(xy)
-            deduced_cells.append(xy)
-
-            for neighbour in neighbouring_cells(xy):
-                if neighbour in damaged_traces and neighbour not in queued_cells:
-                    cells_queue.append(neighbour)
-                    queued_cells.add(neighbour)
-    except DeadEnd:
-        remove_traces(deduced_cells, traces, damaged_traces)
-        raise
-
-    return deduced_cells
 
 
 def edge_between(xy: Xy, neighbour: Xy) -> Edge:
@@ -198,9 +111,13 @@ class LoopSolver:
     Every cell needs exactly two edges on. Each path fragment built so far is
     tracked by its two ends, so edges that would close a loop too early are
     ruled out. All changes go on a trail so a wrong guess can be undone cheaply.
+
+    With prevent_small_loops off, only the two-edges rule applies - use
+    propagate() alone for that, as guessing relies on the fragment tracking.
     """
 
     cell_edges: dict[Xy, list[Edge]]
+    prevent_small_loops: bool = True
     # Undecided edges are absent
     edge_states: dict[Edge, int] = field(default_factory=dict)
     # End of a path -> its other end
@@ -221,7 +138,8 @@ class LoopSolver:
         self.trail.append(("edge", edge))
         if state == ON:
             self.on_edge_count += 1
-            self.join_fragments(*edge)
+            if self.prevent_small_loops:
+                self.join_fragments(*edge)
         self.cells_to_check.extend(edge)
 
     def set_fragment_end(self, xy: Xy, other_end: Xy | None):
@@ -363,9 +281,12 @@ class LoopSolver:
                 self.backtrack(guesses)
 
     def traces_from_edges(self) -> dict[Xy, str]:
+        """Traces for every cell whose two edges are known (all cells once solved)."""
         traces = {}
         for xy in self.cell_edges:
             on_edges, _ = self.edges_by_state(xy)
+            if len(on_edges) != 2:
+                continue
             directions = set()
             for edge in on_edges:
                 neighbour = edge[1] if edge[0] == xy else edge[0]
@@ -374,7 +295,7 @@ class LoopSolver:
         return traces
 
 
-def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
+def build_loop_solver(traces, damaged_traces, prevent_small_loops: bool) -> LoopSolver:
     cells = set(traces) | damaged_traces
     cell_edges = {
         xy: [
@@ -384,7 +305,7 @@ def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
         ]
         for xy in cells
     }
-    solver = LoopSolver(cell_edges)
+    solver = LoopSolver(cell_edges, prevent_small_loops)
 
     # Known traces fix their exits on and their other sides off
     for xy, trace in traces.items():
@@ -398,6 +319,21 @@ def fill_in_traces(traces, damaged_traces, obstructions) -> dict[Xy, str]:
             elif neighbour in cells:
                 solver.set_edge(edge_between(xy, neighbour), OFF)
 
+    # Check every cell at least once - some are forced by obstructions alone and
+    # are never touched by a set_edge call
+    solver.cells_to_check.extend(cells)
+    return solver
+
+
+def deduce_traces(traces, damaged_traces) -> dict[Xy, str]:
+    """Fill in only the traces forced by the two-exits-per-cell rule."""
+    solver = build_loop_solver(traces, damaged_traces, prevent_small_loops=False)
+    solver.propagate()
+    return solver.traces_from_edges()
+
+
+def fill_in_traces(traces, damaged_traces) -> dict[Xy, str]:
+    solver = build_loop_solver(traces, damaged_traces, prevent_small_loops=True)
     solver.solve_loop()
     return solver.traces_from_edges()
 
@@ -416,15 +352,6 @@ def solve(inputs: str):
             else:
                 traces[(x, y)] = c
 
-    # Add obstruction border to grid
-    width, height = x + 1, y + 1
-    for x in range(width):
-        obstructions.add((x, -1))
-        obstructions.add((x, height))
-    for y in range(height):
-        obstructions.add((-1, y))
-        obstructions.add((width, y))
-
     def compute_print_time(traces):
         print_time = 0
         for (x, y), trace in traces.items():
@@ -433,13 +360,13 @@ def solve(inputs: str):
             print_time += base_time * multiplier
         return print_time
 
-    deduce_traces(traces, damaged_traces, obstructions)
-    print(f"Part 1: {compute_print_time(traces)}")
+    deduced_traces = deduce_traces(traces, damaged_traces)
+    print(f"Part 1: {compute_print_time(deduced_traces)}")
 
-    traces = fill_in_traces(traces, damaged_traces, obstructions)
+    traces = fill_in_traces(traces, damaged_traces)
     print(f"Part 2: {compute_print_time(traces)}\n")
 
-    # print_grid(traces, obstructions, width, height)
+    # print_grid(traces, obstructions, width=x + 1, height=y + 1)
 
 
 if __name__ == "__main__":
