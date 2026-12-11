@@ -1,9 +1,9 @@
 """https://adventofcode.com/2026/day/11"""
 
 import math
+
 from typing import cast
 
-from dataclasses import dataclass
 from aoc_utils import get_input_data
 
 actual_input = get_input_data(2026, 11)
@@ -27,29 +27,7 @@ MINUS = "-"
 GREATER_THAN = ">"
 LESS_THAN = "<"
 
-
-@dataclass
-class Instruction:
-    op: str
-    x: int
-    condition: str = ""
-    condition_value: int = 0
-    line: str = ""
-
-    def execute(self, acc: int) -> int:
-        if self.condition == GREATER_THAN and acc <= self.condition_value:
-            return acc
-        if self.condition == LESS_THAN and acc >= self.condition_value:
-            return acc
-        return do_op(acc=acc, op=self.op, x=self.x)
-
-
-def do_op(acc: int, *, op: str, x: int) -> int:
-    if op == ADD:
-        return acc + x
-    if op == MINUS:
-        return x - acc
-    raise ValueError("Invalid operation")
+INFINITY = cast(int, math.inf)
 
 
 def _merge_ranges(ranges: list[tuple[int, int]]):
@@ -73,32 +51,26 @@ def solve(inputs: str):
         op = ADD if tokens[3] == "+" else MINUS
         x_pos = 4 if op == ADD else 2
         x = int(tokens[x_pos])
-        condition, condition_value = "", 0
+        condition, cv = "", 0
         if " if " in line:
             condition = tokens[7]
-            condition_value = int(tokens[8])
-        instructions.append(
-            Instruction(
-                op=op,
-                x=x,
-                condition=condition,
-                condition_value=condition_value,
-                line=line,
-            )
-        )
+            cv = int(tokens[8])
+        instructions.append((op, x, condition, cv))
 
     acc = 2026
-    for instruction in instructions:
-        acc = instruction.execute(acc)
+    for op, x, condition, cv in instructions:
+        if condition == GREATER_THAN and acc <= cv:
+            continue
+        if condition == LESS_THAN and acc >= cv:
+            continue
+        acc = acc + x if op == ADD else x - acc
 
     print(f"Part 1: {acc}")
 
     ranges = [(2026, 2026)]
-    for instruction in reversed(instructions):
-        op, x = instruction.op, instruction.x
-        condition, cv = instruction.condition, instruction.condition_value
+    for op, x, condition, cv in reversed(instructions):
 
-        low_cv, high_cv = cast(int, -math.inf), cast(int, math.inf)
+        low_cv, high_cv = -INFINITY, INFINITY
         if condition == LESS_THAN:
             high_cv = cv - 1
         elif condition == GREATER_THAN:
