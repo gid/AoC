@@ -44,7 +44,7 @@ DOWN = (0, 1)
 
 DIRECTIONS = (LEFT, RIGHT, UP, DOWN)
 
-TRACE_DIRECTIONS = {
+ON_EDGES = {
     VERTICAL_TRACE: (UP, DOWN),
     HORIZONTAL_TRACE: (LEFT, RIGHT),
     TOP_LEFT_TRACE: (DOWN, RIGHT),
@@ -53,7 +53,7 @@ TRACE_DIRECTIONS = {
     BOTTOM_RIGHT_TRACE: (UP, LEFT),
 }
 
-DEDUCE_TRACES = {
+TRACE_FROM_ON_EDGES = {
     frozenset({UP, LEFT}): BOTTOM_RIGHT_TRACE,
     frozenset({UP, RIGHT}): BOTTOM_LEFT_TRACE,
     frozenset({DOWN, LEFT}): TOP_RIGHT_TRACE,
@@ -102,6 +102,9 @@ def edge_between(xy: Xy, neighbour: Xy) -> Edge:
 def edges_by_state(
     xy: Xy, cell_edges: dict[Xy, list[Edge]], edge_states: dict[Edge, int]
 ) -> tuple[list[Edge], list[Edge]]:
+    """Return the edges of a cell as a tuple containing two lists:
+    the first contains edges that are ON; the second contains edges that are undecided (None in edge_states).
+    """
     on_edges: list[Edge] = []
     undecided_edges: list[Edge] = []
     for edge in cell_edges[xy]:
@@ -137,20 +140,8 @@ def deduce_traces(
     cells_to_check: deque[Xy] = deque(cells)  # We check every cell at least once
     on_edge_count = 0
 
-    def set_edge(edge: Edge, state: int) -> None:
-        nonlocal on_edge_count
-        if edge in edge_states:
-            return
-
-        edge_states[edge] = state
-        if state == ON:
-            on_edge_count += 1
-            if connect_fragments:
-                join_fragments(*edge)
-        cells_to_check.extend(edge)
-
     def join_fragments(xy: Xy, neighbour: Xy) -> None:
-        # A cell with no edges on yet is a fragment on its own
+        """Join two path fragments if possible - only done in part 2"""
         far_end_of_xy = fragment_ends.pop(xy, xy)
         far_end_of_neighbour = fragment_ends.pop(neighbour, neighbour)
 
@@ -170,9 +161,22 @@ def deduce_traces(
         ):
             set_edge(closing_edge, OFF)
 
-    # Known traces fix their exits on and their other edges to off
+    def set_edge(edge: Edge, state: int) -> None:
+        """Set the state of an edge and update related structures"""
+        nonlocal on_edge_count
+        if edge in edge_states:
+            return
+
+        edge_states[edge] = state
+        if state == ON:
+            on_edge_count += 1
+            if connect_fragments:
+                join_fragments(*edge)
+        cells_to_check.extend(edge)
+
+    # Fix teh edge states fro known traces
     for xy, trace in traces.items():
-        exit_directions = TRACE_DIRECTIONS[trace]
+        exit_directions = ON_EDGES[trace]
         for direction in DIRECTIONS:
             neighbour = (xy[0] + direction[0], xy[1] + direction[1])
             if neighbour not in cells:
@@ -192,17 +196,17 @@ def deduce_traces(
             for edge in undecided_edges:
                 set_edge(edge, ON)
 
-    # Convert edges back to traces
+    # Convert on edges back to traces
     traces = {}
     for xy in cell_edges:
         on_edges, _ = edges_by_state(xy, cell_edges, edge_states)
         if len(on_edges) != 2:
             continue
-        directions: set[Xy] = set()
-        for edge in on_edges:
-            neighbour = edge[1] if edge[0] == xy else edge[0]
-            directions.add((neighbour[0] - xy[0], neighbour[1] - xy[1]))
-        traces[xy] = DEDUCE_TRACES[frozenset(directions)]
+        on_directions: set[Xy] = set()
+        for on_edge in on_edges:
+            neighbour = on_edge[1] if on_edge[0] == xy else on_edge[0]
+            on_directions.add((neighbour[0] - xy[0], neighbour[1] - xy[1]))
+        traces[xy] = TRACE_FROM_ON_EDGES[frozenset(on_directions)]
 
     return traces
 
