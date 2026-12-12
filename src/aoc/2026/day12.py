@@ -94,21 +94,20 @@ def parse_grid(grid_input: str) -> dict[Xy, str]:
     }
 
 
-def door_xy(door: Direction, room_size: int) -> Xy:
+def door_xy(door: Direction, midpoint: int) -> Xy:
     """Doors sit in the middle of each side of the room."""
-    middle = room_size // 2
     dx, dy = door
-    return (middle + dx * middle, middle + dy * middle)
+    return (midpoint + dx * midpoint, midpoint + dy * midpoint)
 
 
 def mundane_door_distances(
-    mundane_room: dict[Xy, str], room_size: int
+    mundane_room: dict[Xy, str], midpoint: int
 ) -> dict[DoorPair, int]:
     """Steps between each pair of doors, moving up, down, left or right along paths.
     Pairs with no route between them are left out."""
     door_distances: dict[DoorPair, int] = {}
     for entry_door in DIRECTIONS:
-        start = door_xy(entry_door, room_size)
+        start = door_xy(entry_door, midpoint)
         steps_to = {start: 0}
         queue = deque([start])
         while queue:
@@ -120,7 +119,7 @@ def mundane_door_distances(
                     queue.append(neighbour)
 
         for exit_door in DIRECTIONS:
-            exit_xy = door_xy(exit_door, room_size)
+            exit_xy = door_xy(exit_door, midpoint)
             if exit_door != entry_door and exit_xy in steps_to:
                 door_distances[entry_door, exit_door] = steps_to[exit_xy]
 
@@ -138,7 +137,7 @@ def crossings_by_door(door_distances: dict[str, dict[DoorPair, int]]) -> Crossin
 
 
 def recursive_door_distances(
-    recursive_room: dict[Xy, str], room_size: int, crossings: Crossings
+    recursive_room: dict[Xy, str], midpoint: int, crossings: Crossings
 ) -> dict[DoorPair, int]:
     """Shortest distances between the doors of a recursive room, using Dijkstra.
 
@@ -146,7 +145,7 @@ def recursive_door_distances(
     (cost from the level below), or step out of the door into the neighbouring child room (cost 1).
     """
     door_states: dict[Direction, State] = {
-        door: (door_xy(door, room_size), door) for door in DIRECTIONS
+        door: (door_xy(door, midpoint), door) for door in DIRECTIONS
     }
 
     door_distances: dict[DoorPair, int] = {}
@@ -198,21 +197,21 @@ def solve(inputs: str):
         recursive_rooms[room_name] = parse_grid(recursive_input)
         mundane_rooms[room_name] = parse_grid(mundane_input)
 
-    # Every room is the same square room_size, whether recursive or mundane
-    room_size = len(recursive_input.splitlines())
+    # Every room is the same odd-sized square with entry doors at the midpoint of each side
+    midpoint = len(recursive_input.splitlines()) // 2
 
     door_distances = {
-        room_name: mundane_door_distances(mundane_room, room_size)
+        room_name: mundane_door_distances(mundane_room, midpoint)
         for room_name, mundane_room in mundane_rooms.items()
     }
 
-    # In general, a recursive room can't be solved without fully expanding the grid. But the input
-    # is designed so recursive rooms, like mundane ones, only have working doors in the middle of
-    # each side, so each level can be solved from the door distances of the level below.
+    # In general, a recursive room can't be solved without fully expanding the grid. But the input is designed
+    # so recursive rooms, like mundane ones, only have working doors in the middle of each side, so each level
+    # can be solved from the door distances of the level below.
     for _ in range(9):
         crossings = crossings_by_door(door_distances)
         door_distances = {
-            room_name: recursive_door_distances(recursive_room, room_size, crossings)
+            room_name: recursive_door_distances(recursive_room, midpoint, crossings)
             for room_name, recursive_room in recursive_rooms.items()
         }
 
