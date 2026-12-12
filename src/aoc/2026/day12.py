@@ -149,7 +149,6 @@ def recursive_door_distances(
     }
 
     door_distances: dict[DoorPair, int] = {}
-    # Distances are the same in both directions, so searching from the first three doors finds every pair
     for entry_index, entry_door in enumerate(DIRECTIONS[:-1]):
         start, exits_to_find = door_states[entry_door], {}
         for exit_door in DIRECTIONS[entry_index + 1 :]:
